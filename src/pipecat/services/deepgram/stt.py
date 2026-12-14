@@ -16,6 +16,7 @@ from typing import Any, ClassVar, cast
 import aiohttp
 from loguru import logger
 
+from pipecat import version as pipecat_version
 from pipecat.frames.frames import (
     CancelFrame,
     EndFrame,
@@ -50,6 +51,9 @@ except ModuleNotFoundError as e:
     logger.error(f"Exception: {e}")
     logger.error('In order to use Deepgram, you need to `uv add "pipecat-ai[deepgram]"`.')
     raise ImportError(f"Missing module: {e}") from e
+
+
+USER_AGENT = f"pipecat/{pipecat_version()}"
 
 
 @deprecated(
@@ -481,6 +485,8 @@ class DeepgramSTTService(STTService):
         self._tag = tag
         self._mip_opt_out = mip_opt_out
 
+        sdk_headers = {"User-Agent": USER_AGENT}
+
         # Build client - support optional custom base URL via DeepgramClientEnvironment
         if base_url:
             try:
@@ -497,14 +503,16 @@ class DeepgramSTTService(STTService):
                 if "agent_rest" in inspect.signature(DeepgramClientEnvironment).parameters:
                     env_kwargs["agent_rest"] = http_url
                 environment = DeepgramClientEnvironment(**env_kwargs)
-                self._client = AsyncDeepgramClient(api_key=api_key, environment=environment)
+                self._client = AsyncDeepgramClient(
+                    api_key=api_key, environment=environment, headers=sdk_headers
+                )
             except Exception:
                 logger.warning(
                     f"{self}: Custom base_url configuration failed, falling back to default"
                 )
-                self._client = AsyncDeepgramClient(api_key=api_key)
+                self._client = AsyncDeepgramClient(api_key=api_key, headers=sdk_headers)
         else:
-            self._client = AsyncDeepgramClient(api_key=api_key)
+            self._client = AsyncDeepgramClient(api_key=api_key, headers=sdk_headers)
 
         self._connection = None
         self._connection_task = None
@@ -1056,7 +1064,11 @@ class DeepgramSegmentedSTTService(SegmentedSTTService):
 
     async def _post_segment(self, audio: bytes) -> dict:
         """Send one request for an audio segment and return the decoded result."""
-        headers = {"Authorization": f"Token {self._api_key}", "Content-Type": "audio/wav"}
+        headers = {
+            "Authorization": f"Token {self._api_key}",
+            "Content-Type": "audio/wav",
+            "User-Agent": USER_AGENT,
+        }
         async with self._session.post(
             f"{self._base_url}/v1/listen",
             params=self._query_params(),
