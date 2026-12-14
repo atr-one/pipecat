@@ -53,12 +53,28 @@ def _result(call_id: str = "call_1", *, is_final: bool, run_llm: bool = True, re
     )
 
 
+def _run_on_context(service, context: LLMContext):
+    """Put a service in a session that already runs on a context.
+
+    A service built on ``RealtimeContextSync`` keeps its context there. The
+    others keep it themselves.
+    """
+    context_sync = getattr(service, "_context_sync", None)
+    if context_sync is not None:
+        context_sync._context = context
+    else:
+        service._context = context
+
+
 class OpenAIProtocolIntermediateResultsTests:
     """The checks every service speaking the OpenAI realtime protocol answers.
 
     Each service has its own module and its own event models, so the suite runs
     once per service rather than testing one and assuming the rest.
     """
+
+    # The role of the item the service makes for a system or a developer message.
+    system_message_item_role = "system"
 
     def _build_service(self):
         raise NotImplementedError
@@ -68,7 +84,7 @@ class OpenAIProtocolIntermediateResultsTests:
         self.service.send_client_event = AsyncMock()
         self.service._api_session_ready = True
         self.service._llm_needs_conversation_setup = False
-        self.service._context = LLMContext()
+        _run_on_context(self.service, LLMContext())
         # The API is waiting on this call.
         self.service._open_function_calls.add("call_1")
 
@@ -179,7 +195,7 @@ class OpenAIProtocolIntermediateResultsTests:
 
         (item,) = self._items()
         self.assertEqual(item.type, "message")
-        self.assertEqual(item.role, self._append_role)
+        self.assertEqual(item.role, self.system_message_item_role)
         self.assertEqual(item.content[0].text, "Backend: On it.")
         self.assertEqual(self._responses(), [])
 
@@ -246,7 +262,8 @@ class TestOpenAIRealtimeIntermediateResults(
 class TestGrokRealtimeIntermediateResults(
     OpenAIProtocolIntermediateResultsTests, unittest.IsolatedAsyncioTestCase
 ):
-    _append_role = "user"
+    # Grok doesn't answer a "system" item that a conversation ends on.
+    system_message_item_role = "user"
 
     def _build_service(self):
         from pipecat.services.xai.realtime.llm import GrokRealtimeLLMService
